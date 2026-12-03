@@ -1,0 +1,7 @@
+shift_name,start,duration_hours,count,days
+day,07:00,10,2,all
+mid,11:00,10,1,all
+swing,15:00,10,2,all
+evening,21:00,10,1,all
+overnight,23:00,8,1,all
+extra_monday,09:00,8,1,Mon
