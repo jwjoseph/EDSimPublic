@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ED throughput simulator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&display=swap">
+<style>
+/* VOICE: clinical, precise, quiet; a lab instrument, not a marketing page.
+   IDEA: a scientific plate. Observed (prussian) vs simulated (carmine) on every figure.
+   PICTURE: the hourly ED census chart, historical vs simulated, beside the controls.
+   COLOUR and TYPE: white ground, ink #10131a, prussian and carmine inks; Literata throughout.
+   LAYOUT: controls column at left, result figure and headline MAE at right; deeper plates below. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#0f1217);--ink:light-dark(#10131a,#e7e9ee);--mute:light-dark(#5b6170,#9aa1b0);
+  --line:light-dark(#dfe2e8,#272c36);--panel:light-dark(#f6f7f9,#161a21);
+  --hist:light-dark(#0b4f8a,#6fb0ff);--sim:light-dark(#c1121f,#ff6b74);--ok:light-dark(#0b4f8a,#6fb0ff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Literata,Georgia,serif;overflow-x:clip}
+.band{padding:clamp(24px,3.5vw,52px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,4vw,46px);line-height:1.05;font-weight:600;margin:0 0 8px;text-wrap:balance}
+h2{font-size:24px;line-height:1.15;font-weight:600;margin:0 0 6px;text-wrap:balance}
+h3{font-size:17px;font-weight:600;margin:18px 0 8px}
+p{margin:0 0 10px}.lede{color:var(--mute);max-width:70ch}
+.small{font-size:13px;color:var(--mute)}
+.grid{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:28px;align-items:start}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+label{display:block;font-size:14px;margin:10px 0 4px}
+input,select,textarea,button{font:inherit;font-size:16px;color:var(--ink)}
+input[type=number],input[type=text],select,textarea{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+textarea{font:14px/1.45 ui-monospace,Menlo,Consolas,monospace;min-height:150px;resize:vertical}
+input[type=file]{font-size:14px;width:100%}
+:focus-visible{outline:3px solid var(--hist);outline-offset:2px}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg input{position:absolute;opacity:0}.seg label{margin:0;text-align:center;padding:11px 4px;cursor:pointer;font-size:14px;border-left:1px solid var(--line)}
+.seg label:first-of-type{border-left:0}.seg input:checked+label{background:var(--ink);color:var(--bg)}
+.seg input:focus-visible+label{outline:3px solid var(--hist);outline-offset:-3px}
+button{min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid var(--line);background:var(--bg);cursor:pointer}
+button.go{background:var(--sim);border-color:var(--sim);color:#fff;font-weight:600;width:100%;margin-top:14px}
+button:disabled{opacity:.5;cursor:default}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+.headline{font-size:clamp(22px,2.6vw,30px);line-height:1.2;font-weight:600;margin:0 0 14px;text-wrap:balance}
+.headline b{color:var(--sim);white-space:nowrap}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:16px}
+.stats div{background:var(--bg);padding:10px 12px}.stats span{display:block;font-size:13px;color:var(--mute)}.stats strong{font-size:20px;white-space:nowrap}
+.legend{display:flex;flex-wrap:wrap;gap:16px;font-size:14px;align-items:center}
+.sw{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:6px}
+.fig{position:relative;min-height:320px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.fig.short{min-height:260px}
+svg text{font:12px Literata,Georgia,serif;fill:var(--mute)}
+.ctl{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:6px 0 10px}.ctl>div{flex:1 1 150px}
+.ctl label{margin-top:0}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:28px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.scroll{overflow-x:auto}
+.bar{display:grid;grid-template-columns:minmax(0,100px) minmax(0,1fr) 64px;gap:10px;align-items:center;margin:8px 0}
+.bar .track{background:var(--panel);border-radius:4px;height:30px;position:relative}
+.bar .fill{background:var(--sim);height:100%;border-radius:4px}
+.bar .val{font-size:14px;white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
+.bar.best .fill{background:var(--hist)}
+progress{width:100%;height:10px}
+.msg{font-size:14px;padding:8px 10px;border-radius:8px;background:var(--panel);margin-top:10px;border-left:3px solid var(--hist)}
+.msg.err{border-left-color:var(--sim)}
+.hide{display:none!important}
+details{border-top:1px solid var(--line);padding-top:12px}summary{cursor:pointer;font-weight:600}
+.sample{font-size:13px;color:var(--mute);font-style:italic}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stats strong{font-size:17px}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:no-preference){.bar .fill{transition:width .5s ease}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band" style="padding-bottom:8px"><div class="wrap">
+  <h1>ED throughput simulator</h1>
+  <p class="lede">Replays historical patients through simulated physician shifts, then scores the simulated length of stay against what actually happened. Everything runs in this browser: your files never leave your computer.</p>
+</div></header>
+
+<main>
+<section class="band" style="padding-top:12px"><div class="wrap grid">
+  <aside>
+    <div class="panel">
+      <h2>Data</h2>
+      <label for="hfile">Patient history CSV</label>
+      <input id="hfile" type="file" accept=".csv,text/csv">
+      <div class="btns" style="margin-top:8px"><button id="bSample" type="button">Use synthetic sample</button></div>
+      <div id="colmap" class="hide"></div>
+      <div id="dataMsg" class="msg">Loading…</div>
+      <label for="shifts">Physician shifts <span class="small">(edit here or load a CSV)</span></label>
+      <textarea id="shifts" spellcheck="false" data-k="shifts">shift_name,start,duration_hours,count,days
+day,07:00,10,2,all
+mid,11:00,10,1,all
+swing,15:00,10,2,all
+evening,21:00,10,1,all
+overnight,23:00,8,1,all
+extra_monday,09:00,8,1,Mon</textarea>
+      <input id="sfile" type="file" accept=".csv,text/csv" style="margin-top:6px" aria-label="Load shifts CSV">
+      <div id="shiftMsg" class="small" style="margin-top:6px"></div>
+    </div>
+    <div class="panel" style="margin-top:16px">
+      <h2>Model</h2>
+      <div class="seg" role="radiogroup" aria-label="Physician mode">
+        <input type="radio" name="mode" id="m1" value="constant" checked><label for="m1">Constant</label>
+        <input type="radio" name="mode" id="m2" value="declining"><label for="m2">Declining</label>
+        <input type="radio" name="mode" id="m3" value="dynamic"><label for="m3">Dynamic</label>
+      </div>
+      <p class="small" id="modeHelp" style="margin-top:8px"></p>
+      <div class="row2 g-rate"><div><label for="rate">Pickup rate (pts/h)</label><input id="rate" type="number" step="0.1" min="0.1" value="2.5" data-k="rate"></div>
+        <div class="g-decl"><label for="decl">Decline per hour</label><input id="decl" type="number" step="0.05" min="0" value="0.1" data-k="decl"></div></div>
+      <div class="row2 g-decl"><div><label for="minrate">Minimum rate</label><input id="minrate" type="number" step="0.1" min="0" value="0.5" data-k="minrate"></div>
+        <div><label for="sched">Or per-hour rates</label><input id="sched" type="text" placeholder="3,2.5,2,1.5" data-k="sched"></div></div>
+      <div class="row2"><div><label for="maxact">Max active <span class="g-notdyn small">(optional)</span></label><input id="maxact" type="number" step="1" min="0" value="" placeholder="none" data-k="maxact"></div>
+        <div class="g-dyn"><label for="gap">Min gap (min)</label><input id="gap" type="number" step="1" min="0" value="10" data-k="gap"></div></div>
+      <h3>Time to disposition</h3>
+      <label for="dist">Distribution</label>
+      <select id="dist" data-k="dist"><option value="lognormal">Lognormal</option><option value="exponential">Exponential</option><option value="fixed">Fixed</option><option value="empirical">Empirical (random historical)</option><option value="historical">Historical (patient's own)</option></select>
+      <div class="row2"><div><label for="mean">Mean (min)</label><input id="mean" type="number" step="5" min="1" value="170" data-k="mean"></div>
+        <div><label for="cv">CV (lognormal)</label><input id="cv" type="number" step="0.05" min="0.05" value="0.75" data-k="cv"></div></div>
+      <h3>Run settings</h3>
+      <div class="row2"><div><label for="stop">No new pts, last (min)</label><input id="stop" type="number" step="15" min="0" value="0" data-k="stop"></div>
+        <div><label for="warm">Warm-up (h)</label><input id="warm" type="number" step="6" min="0" value="24" data-k="warm"></div></div>
+      <div class="row2"><div><label for="seed">Seed</label><input id="seed" type="number" step="1" value="1" data-k="seed"></div><div></div></div>
+      <button id="bRun" class="go" type="button">Run simulation</button>
+    </div>
+  </aside>
+
+  <div>
+    <p class="headline" id="headline">Running…</p>
+    <div class="stats" id="stats"></div>
+    <div class="ctl">
+      <div><label for="cMetric">Show</label><select id="cMetric"><option value="census">Patients in the ED</option><option value="wait">Waiting to be seen</option></select></div>
+      <div><label for="cSpan">Window</label><select id="cSpan"><option value="3">3 days</option><option value="7" selected>7 days</option><option value="28">28 days</option><option value="0">Everything</option></select></div>
+      <div style="flex-basis:220px"><label for="cStart">Start: <span id="cStartLbl"></span></label><input id="cStart" type="range" min="0" max="0" value="1" step="1" style="width:100%;min-height:44px"></div>
+    </div>
+    <div class="legend"><span><i class="sw" style="background:var(--hist)"></i>Historical</span><span><i class="sw" style="background:var(--sim)"></i>Simulated</span><span class="small" id="cNote"></span></div>
+    <div class="fig"><svg id="figCensus" role="img" aria-label="Hourly census, historical vs simulated"></svg></div>
+  </div>
+</div></section>
+
+<section class="band" style="border-top:1px solid var(--line)"><div class="wrap two">
+  <div><h2>Where the error sits</h2><p class="small">Simulated minus historical LOS per scored patient, in hours. Bars right of zero are stays the model made too long.</p>
+    <div class="fig short"><svg id="figErr" role="img" aria-label="Distribution of LOS error"></svg></div></div>
+  <div><h2>Mean LOS by arrival hour</h2><p class="small">Whether the model misses at particular times of day.</p>
+    <div class="fig short"><svg id="figHour" role="img" aria-label="Mean LOS by hour of arrival"></svg></div></div>
+</div></section>
+
+<section class="band" style="border-top:1px solid var(--line)"><div class="wrap">
+  <h2>Compare the three modes</h2>
+  <p class="lede">Runs a grid of settings for each mode and ranks them by LOS MAE. The distribution, warm-up and seed settings above apply to every run. Write each grid as <code>parameter=v1,v2; parameter=v1,v2</code>.</p>
+  <div class="two">
+    <div>
+      <label for="gC"><input type="checkbox" id="uC" checked> Constant</label><input id="gC" type="text" value="rate=1.5,2,2.5,3; mean=150,170,190" data-k="gC">
+      <label for="gD"><input type="checkbox" id="uD" checked> Declining</label><input id="gD" type="text" value="rate=2.5,3,3.5; decl=0.1,0.2,0.3; mean=150,170" data-k="gD">
+      <label for="gY"><input type="checkbox" id="uY" checked> Dynamic</label><input id="gY" type="text" value="maxact=4,6,8,10; gap=5,10; mean=150,170" data-k="gY">
+      <div class="row2"><div><label for="reps">Replications per setting</label><input id="reps" type="number" min="1" step="1" value="2" data-k="reps"></div><div></div></div>
+      <p class="small">Parameters: rate, decl, minrate, maxact, gap, mean, cv, stop.</p>
+      <div class="btns"><button id="bSweep" class="go" type="button" style="width:auto">Run comparison</button><button id="bCancel" type="button" class="hide" style="margin-top:14px">Stop</button></div>
+      <div id="sweepProg" class="hide" style="margin-top:12px"><progress id="prog" value="0" max="1"></progress><div class="small" id="progLbl"></div></div>
+    </div>
+    <div><h3 style="margin-top:0">Best setting per mode</h3><div id="bestBars"><p class="small">Run the comparison to see the lowest MAE each mode reaches.</p></div></div>
+  </div>
+  <div id="sweepTable" class="scroll" style="margin-top:18px"></div>
+</div></section>
+
+<section class="band" style="border-top:1px solid var(--line)"><div class="wrap two">
+  <div><h2>Physician shifts</h2><p class="small">Patients picked up per shift template in the current run.</p><div id="shiftTable" class="scroll"></div></div>
+  <div><h2>Export</h2><p class="small">Download asks you to confirm the file. If it's declined or blocked, Copy puts the same text on your clipboard.</p>
+    <table id="exports"><tbody>
+      <tr><td>Per-patient comparison (CSV)</td><td class="n"><div class="btns" style="justify-content:flex-end"><button data-x="patients" data-a="dl">Download</button><button data-x="patients" data-a="cp">Copy</button></div></td></tr>
+      <tr><td>Summary (JSON)</td><td class="n"><div class="btns" style="justify-content:flex-end"><button data-x="summary" data-a="dl">Download</button><button data-x="summary" data-a="cp">Copy</button></div></td></tr>
+      <tr><td>Hourly census (CSV)</td><td class="n"><div class="btns" style="justify-content:flex-end"><button data-x="census" data-a="dl">Download</button><button data-x="census" data-a="cp">Copy</button></div></td></tr>
+      <tr><td>Comparison results (CSV)</td><td class="n"><div class="btns" style="justify-content:flex-end"><button data-x="sweep" data-a="dl">Download</button><button data-x="sweep" data-a="cp">Copy</button></div></td></tr>
+    </tbody></table>
+    <div id="xMsg" class="small" style="margin-top:8px"></div>
+  </div>
+</div></section>
+
+<section class="band" style="border-top:1px solid var(--line)"><div class="wrap">
+  <details><summary>How the simulation works and what it assumes</summary>
+  <p style="margin-top:10px">Each patient joins a first-come, first-served to-be-seen queue at their historical ED entry time. On-duty physicians pick patients up according to the chosen mode, and each patient reaches disposition after a sampled time. Simulated LOS = historical arrival→ED entry + simulated queue wait + simulated time to disposition + historical disposition→departure.</p>
+  <p><b>Constant</b>: one pickup every 60/rate minutes while patients are waiting. <b>Declining</b>: the rate falls linearly each shift hour down to the minimum, or follows the per-hour list. <b>Dynamic</b>: the physician fills a panel up to max active (no faster than one patient per min gap), then adds a patient only when one is dispositioned.</p>
+  <p>When several physicians are free, the one free earliest takes the patient; ties go to the one with fewer active patients. At the end of a shift, active patients are handed off and keep their disposition time. The ED starts empty, so arrivals within the warm-up are not scored. Patients never seen are reported, not scored. Acuity is not modelled. Timestamps are read as local clock times; accepted formats include 2025-01-06 14:32, 2025-01-06T14:32:00 and 1/6/2025 2:32 PM.</p>
+  <p>History columns: arrival, ed_entry, first_clinician, disposition, departure (patient_id optional); other names can be matched after loading. Shift columns: start (HH:MM repeats on matching days; a full date and time is a one-off), duration_hours, count, days (all, weekdays, weekends, or Mon;Wed;Fri), shift_name.</p>
+  </details>
+</div></section>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const REQ=[['arrival','Arrival'],['ed_entry','ED entry (left waiting room)'],['first_clinician','First clinician'],['disposition','Disposition'],['departure','Departure']];
+const GUESS={arrival:/arriv/,ed_entry:/ed_?entry|room|bed|entry/,first_clinician:/first|provider|clinician|physician|md_?seen/,disposition:/dispo/,departure:/depart|discharge|left|exit/};
+let RAW=null,MAP={},D=null,LAST=null,SWEEP=[],cancel=false;
+
+/* ---------- parsing ---------- */
+function parseCSV(text){const rows=[];let row=[],f='',q=false;for(let i=0;i<text.length;i++){const c=text[i];
+  if(q){if(c==='"'){if(text[i+1]==='"'){f+='"';i++}else q=false}else f+=c}
+  else if(c==='"')q=true;else if(c===','){row.push(f);f=''}
+  else if(c==='\n'||c==='\r'){if(c==='\r'&&text[i+1]==='\n')i++;row.push(f);f='';if(row.length>1||row[0]!=='')rows.push(row);row=[]}
+  else f+=c}
+  if(f!==''||row.length){row.push(f);rows.push(row)}return rows}
+function ts(s){if(s==null)return NaN;s=String(s).trim();if(!s)return NaN;let Y,M,Dd,h=0,mi=0,se=0;
+  let m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?/);
+  if(m){Y=+m[1];M=+m[2];Dd=+m[3];h=+(m[4]||0);mi=+(m[5]||0);se=+(m[6]||0)}
+  else{m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp][Mm])?)?$/);
+    if(!m){const t=Date.parse(s);return isNaN(t)?NaN:t/6e4}
+    M=+m[1];Dd=+m[2];Y=+m[3];if(Y<100)Y+=2000;h=+(m[4]||0);mi=+(m[5]||0);se=+(m[6]||0);
+    const ap=(m[7]||'').toLowerCase();if(ap==='pm'&&h<12)h+=12;if(ap==='am'&&h===12)h=0}
+  return Date.UTC(Y,M-1,Dd,h,mi,se)/6e4}
+const fmt=m=>isFinite(m)?new Date(m*6e4).toISOString().slice(0,16).replace('T',' '):'';
+const fmtDay=m=>new Date(m*6e4).toLocaleDateString(undefined,{timeZone:'UTC',weekday:innerWidth<600?undefined:'short',month:'short',day:'numeric'});
+
+/* ---------- random ---------- */
+const mulberry=a=>()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+function normal(r){let u=0;while(u===0)u=r();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*r())}
+function poisson(r,l){const L=Math.exp(-l);let k=0,p=1;do{k++;p*=r()}while(p>L);return k-1}
+
+/* ---------- data ---------- */
+function buildData(records,label){
+  const rep={rows_in_file:records.length,dropped_missing:0,dropped_out_of_order:0};const P=[];
+  for(const r of records){let ed=isNaN(r.ed)?r.arr:r.ed;
+    if([r.arr,ed,r.dis,r.dep].some(isNaN)){rep.dropped_missing++;continue}
+    if(!(ed>=r.arr&&r.dis>=ed&&r.dep>=r.dis)){rep.dropped_out_of_order++;continue}
+    P.push({id:r.id,arr:r.arr,ed,fc:r.fc,dis:r.dis,dep:r.dep})}
+  P.sort((a,b)=>a.ed-b.ed||a.arr-b.arr);rep.rows_used=P.length;
+  if(!P.length)throw new Error('No usable patient rows after cleaning.');
+  let minArr=Infinity,maxEd=-Infinity,maxDep=-Infinity;const emp=[];
+  for(const p of P){minArr=Math.min(minArr,p.arr);maxEd=Math.max(maxEd,p.ed);maxDep=Math.max(maxDep,p.dep);const w=p.dis-p.fc;if(w>0)emp.push(w)}
+  return{P,rep,minArr,maxEd,maxDep,emp,label}}
+function fromRaw(){const h=RAW.header,ix=k=>h.indexOf(MAP[k]),pid=h.indexOf('patient_id');
+  const I=Object.fromEntries(REQ.map(([k])=>[k,ix(k)]));
+  for(const [k,l] of REQ)if(I[k]<0&&k!=='ed_entry'&&k!=='first_clinician')throw new Error('Choose a column for '+l+'.');
+  const g=(r,i)=>i<0?NaN:ts(r[i]);
+  return RAW.rows.map((r,n)=>({id:pid>=0?r[pid]:n+1,arr:g(r,I.arrival),ed:g(r,I.ed_entry),fc:g(r,I.first_clinician),dis:g(r,I.disposition),dep:g(r,I.departure)}))}
+function sampleRecords(){const r=mulberry(7),hr=[3,2.5,2,2,2,2.5,3.5,5,7,8.5,9.5,10,10,9.5,9,9,8.5,8,7.5,7,6,5,4.5,3.5],mx=10;
+  const st=Date.UTC(2025,0,6)/6e4,out=[];const ln=(m,s)=>Math.exp(Math.log(m)+s*normal(r));
+  for(let d=0;d<28;d++)for(let h=0;h<24;h++){const n=poisson(r,hr[h]*(d%7===0?1.1:1));const ms=Array.from({length:n},()=>r()*60).sort((a,b)=>a-b);
+    for(const m of ms){const arr=st+d*1440+h*60+m,b=hr[h]/mx;const ed=arr+ln(15+45*b,.6),fc=ed+ln(10+40*b,.7),dis=fc+ln(170,.65),dep=dis+ln(r()<.28?220:25,.7);
+      out.push({id:'P'+String(out.length).padStart(6,'0'),arr:Math.round(arr),ed:Math.round(ed),fc:Math.round(fc),dis:Math.round(dis),dep:Math.round(dep)})}}
+  return out}
+const DAYS=['mon','tue','wed','thu','fri','sat','sun'];
+function parseDays(s){s=(s||'').trim().toLowerCase();if(!s||s==='all'||s==='daily'||s==='*')return[0,1,2,3,4,5,6];if(s==='weekdays')return[0,1,2,3,4];if(s==='weekends')return[5,6];
+  return s.split(/[;,\s]+/).filter(Boolean).map(t=>{const i=DAYS.indexOf(t.slice(0,3));if(i<0)throw new Error('Unrecognised day "'+t+'"');return i})}
+function expandShifts(text,w0,w1){const rows=parseCSV(text.trim());if(rows.length<2)throw new Error('Shift table needs a header and at least one row.');
+  const h=rows[0].map(x=>x.trim().toLowerCase()),c=k=>h.indexOf(k);if(c('start')<0||c('duration_hours')<0)throw new Error('Shift table needs start and duration_hours columns.');
+  const out=[];rows.slice(1).forEach((r,i)=>{const name=(c('shift_name')>=0&&r[c('shift_name')]?.trim())||'shift'+(i+1);const dur=parseFloat(r[c('duration_hours')])*60;
+    if(!(dur>0))throw new Error('Bad duration in shift row '+(i+1));const cnt=c('count')>=0&&r[c('count')]?.trim()?Math.max(0,parseInt(r[c('count')])):1;
+    const s=(r[c('start')]||'').trim();let starts=[];const tm=s.match(/^(\d{1,2}):(\d{2})$/);
+    if(tm){const dw=parseDays(c('days')>=0?r[c('days')]:'');for(let d=Math.floor(w0/1440);d<=Math.floor(w1/1440);d++){const js=new Date(d*864e5).getUTCDay();if(dw.includes((js+6)%7))starts.push(d*1440+(+tm[1])*60+(+tm[2]))}}
+    else{const t=ts(s);if(isNaN(t))throw new Error('Bad start "'+s+'" in shift row '+(i+1));starts=[t]}
+    for(const st of starts){if(st+dur<w0||st>w1)continue;for(let k=0;k<cnt;k++)out.push({name:name+'#'+(k+1)+'@'+fmt(st),tpl:name,start:st,end:st+dur})}});
+  if(!out.length)throw new Error('No shifts fall inside the data window.');return out}
+
+/* ---------- simulation ---------- */
+class Heap{constructor(){this.a=[]}lt(x,y){return x[0]<y[0]||(x[0]===y[0]&&(x[1]<y[1]||(x[1]===y[1]&&x[2]<y[2])))}
+  push(x){const a=this.a;a.push(x);let i=a.length-1;while(i>0){const p=(i-1)>>1;if(this.lt(a[i],a[p])){[a[i],a[p]]=[a[p],a[i]];i=p}else break}}
+  pop(){const a=this.a,top=a[0],last=a.pop();if(a.length){a[0]=last;let i=0;for(;;){const l=2*i+1,r=l+1;let m=i;if(l<a.length&&this.lt(a[l],a[m]))m=l;if(r<a.length&&this.lt(a[r],a[m]))m=r;if(m===i)break;[a[i],a[m]]=[a[m],a[i]];i=m}}return top}}
+function simulate(D,shifts,cfg){
+  const P=D.P,n=P.length,rng=mulberry(cfg.seed*2654435761>>>0||1);
+  let draw;const mean=cfg.mean;
+  if(cfg.dist==='fixed')draw=()=>mean;else if(cfg.dist==='exponential')draw=()=>-mean*Math.log(1-rng());
+  else if(cfg.dist==='empirical'){if(!D.emp.length)throw new Error('Empirical times need first_clinician timestamps.');draw=()=>D.emp[Math.floor(rng()*D.emp.length)]}
+  else if(cfg.dist==='historical')draw=i=>{const w=P[i].dis-P[i].fc;return w>0?w:mean};
+  else{const s2=Math.log(1+cfg.cv*cfg.cv),mu=Math.log(mean)-s2/2,sg=Math.sqrt(s2);draw=()=>Math.exp(mu+sg*normal(rng))}
+  const pick=new Float64Array(n).fill(NaN),dis=new Float64Array(n).fill(NaN),by=new Int32Array(n).fill(-1);
+  const docs=shifts.map((s,k)=>({k,tpl:s.tpl,start:s.start,end:s.end,on:false,act:0,next:0,seen:0}));
+  const H=new Heap();let seq=0;const push=(t,k,a,b)=>H.push([t,k,seq++,a,b]);
+  for(let i=0;i<n;i++)push(P[i].ed,0,i);for(const d of docs){push(d.start,1,d);push(d.end,2,d)}
+  const cap=cfg.mode==='dynamic'?(cfg.maxact||6):(cfg.maxact||0),q=[];let qh=0,on=[];
+  const rateAt=(d,t)=>{if(cfg.mode==='constant')return cfg.rate;const h=Math.floor((t-d.start)/60);if(cfg.sched&&cfg.sched.length)return cfg.sched[Math.min(h,cfg.sched.length-1)];return Math.max(cfg.minrate,cfg.rate-cfg.decl*h)};
+  const skipZero=(d,t)=>{let g=0;while(cfg.mode!=='dynamic'&&t<d.end&&rateAt(d,t)<=0&&g++<500)t=d.start+60*(Math.floor((t-d.start)/60)+1);return t};
+  const elig=d=>(!d.on||(cap&&d.act>=cap)||d.next>d.end-cfg.stop)?Infinity:d.next;
+  const sched=(d,t)=>{if(cfg.mode==='dynamic'){d.next=t+cfg.gap;return}const r=rateAt(d,t);d.next=skipZero(d,r>0?t+60/r:t+1e-6)};
+  const assign=t=>{while(qh<q.length){let best=null,be=0;for(const d of on){const e=elig(d);if(e<=t+1e-9&&(!best||e<be||(e===be&&(d.act<best.act||(d.act===best.act&&d.start<best.start))))){best=d;be=e}}
+      if(!best)return;const i=q[qh++],dt=draw(i);pick[i]=t;dis[i]=t+dt;by[i]=best.k;best.act++;best.seen++;push(t+dt,3,best,i);sched(best,t);if(best.next<best.end)push(best.next,4,best)}};
+  while(H.a.length){const e=H.pop(),t=e[0],k=e[1],a=e[3];
+    if(k===0)q.push(a);else if(k===1){a.on=true;a.next=skipZero(a,t);on.push(a);if(a.next>t&&a.next<a.end)push(a.next,4,a)}
+    else if(k===2){a.on=false;on=on.filter(x=>x!==a)}else if(k===3)a.act--;
+    assign(t)}
+  const simDep=new Float64Array(n);for(let i=0;i<n;i++)simDep[i]=dis[i]+(P[i].dep-P[i].dis);
+  return{cfg,pick,dis,simDep,by,docs}}
+function summarize(D,R,warm){const P=D.P,t0=D.minArr+warm*60,lh=[],ls=[],err=[];let ex=0,un=0,dn=0,da=0;
+  for(let i=0;i<P.length;i++){const p=P[i];if(p.arr<t0){ex++;continue}if(isNaN(R.pick[i])){un++;continue}
+    const h=p.dep-p.arr,s=R.simDep[i]-p.arr;lh.push(h);ls.push(s);err.push(s-h);if(!isNaN(p.fc)){dn++;da+=Math.abs(R.pick[i]-p.fc)}}
+  const n=err.length,sum=a=>a.reduce((x,y)=>x+y,0),med=a=>{const b=[...a].sort((x,y)=>x-y);return b.length?(b.length%2?b[b.length>>1]:(b[b.length/2-1]+b[b.length/2])/2):NaN};
+  const mae=n?sum(err.map(Math.abs))/n:NaN;
+  return{patients_scored:n,excluded_warmup:ex,never_seen:un,MAE_LOS_min:mae,MAE_LOS_hours:mae/60,bias_min:n?sum(err)/n:NaN,RMSE_min:n?Math.sqrt(sum(err.map(e=>e*e))/n):NaN,
+    hist_mean_LOS_min:n?sum(lh)/n:NaN,sim_mean_LOS_min:n?sum(ls)/n:NaN,hist_median_LOS_min:med(lh),sim_median_LOS_min:med(ls),MAE_door_to_provider_min:dn?da/dn:NaN,err}}
+function census(D,R){const P=D.P,srt=a=>Float64Array.from(a).sort(),le=(a,x)=>{let lo=0,hi=a.length;while(lo<hi){const m=(lo+hi)>>1;if(a[m]<=x)lo=m+1;else hi=m}return lo};
+  const arr=srt(P.map(p=>p.arr)),hd=srt(P.map(p=>p.dep)),sd=srt(Array.from(R.simDep).filter(isFinite));
+  const hfc=P.filter(p=>!isNaN(p.fc)),he=srt(hfc.map(p=>p.ed)),hf=srt(hfc.map(p=>p.fc)),se=srt(P.map(p=>p.ed)),sp=srt(Array.from(R.pick).filter(isFinite));
+  let maxS=0;for(const v of sd)maxS=Math.max(maxS,v);const g0=Math.floor(D.minArr/60)*60,g1=Math.ceil(Math.max(D.maxDep,maxS)/60)*60,out=[];
+  for(let g=g0;g<=g1;g+=60){const a=le(arr,g);out.push({t:g,hc:a-le(hd,g),sc:a-le(sd,g),hw:le(he,g)-le(hf,g),sw:le(se,g)-le(sp,g)})}return out}
+
+/* ---------- UI: data ---------- */
+const msg=(el,t,err)=>{el.textContent=t;el.classList.toggle('err',!!err)};
+function setData(records,label){D=buildData(records,label);const r=D.rep;
+  msg($('dataMsg'),`${label}: ${r.rows_used.toLocaleString()} patients used, ${fmt(D.minArr).slice(0,10)} to ${fmt(D.maxEd).slice(0,10)}.`+(r.dropped_missing+r.dropped_out_of_order?` Dropped ${r.dropped_missing} with missing and ${r.dropped_out_of_order} with out-of-order timestamps.`:''));
+  const days=Math.max(0,Math.floor((D.maxDep-D.minArr)/1440));$('cStart').max=days;$('cStart').value=Math.min(1,days)}
+function renderColmap(){const h=RAW.header,box=$('colmap');box.classList.remove('hide');
+  box.innerHTML='<h3>Match columns</h3>'+REQ.map(([k,l])=>`<label for="cm_${k}">${l}</label><select id="cm_${k}" data-c="${k}"><option value="">(none)</option>${h.map(c=>`<option ${MAP[k]===c?'selected':''}>${esc(c)}</option>`).join('')}</select>`).join('');
+  box.querySelectorAll('select').forEach(s=>s.addEventListener('change',()=>{MAP[s.dataset.c]=s.value;loadRaw()}))}
+function loadRaw(){try{setData(fromRaw(),RAW.name);run()}catch(e){msg($('dataMsg'),e.message,true)}}
+$('hfile').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;msg($('dataMsg'),'Reading '+f.name+'…');
+  const rows=parseCSV(await f.text());if(rows.length<2){msg($('dataMsg'),'That file has no data rows.',true);return}
+  const header=rows[0].map(x=>x.trim());RAW={name:f.name,header,rows:rows.slice(1)};MAP={};
+  for(const [k] of REQ){const lc=header.map(x=>x.toLowerCase());let i=lc.indexOf(k);if(i<0)i=lc.findIndex(x=>GUESS[k].test(x)&&!Object.values(MAP).includes(header[lc.indexOf(x)]));MAP[k]=i>=0?header[i]:''}
+  renderColmap();loadRaw()});
+$('bSample').addEventListener('click',()=>{RAW=null;$('colmap').classList.add('hide');setData(sampleRecords(),'Synthetic sample');run()});
+$('sfile').addEventListener('change',async e=>{const f=e.target.files[0];if(f){$('shifts').value=await f.text();store();run()}});
+
+/* ---------- UI: config ---------- */
+const HELP={constant:'Each physician picks up a new patient every 60/rate minutes while anyone is waiting.',declining:'The pickup rate falls each hour of the shift, down to the minimum, or follows the per-hour list.',dynamic:'Each physician fills a panel up to max active, then adds a patient only when one is dispositioned.'};
+const mode=()=>document.querySelector('input[name=mode]:checked').value;
+function showMode(){const m=mode();$('modeHelp').textContent=HELP[m];
+  document.querySelectorAll('.g-rate').forEach(e=>e.classList.toggle('hide',m==='dynamic'));
+  document.querySelectorAll('.g-decl').forEach(e=>e.classList.toggle('hide',m!=='declining'));
+  document.querySelectorAll('.g-dyn').forEach(e=>e.classList.toggle('hide',m!=='dynamic'));
+  document.querySelectorAll('.g-notdyn').forEach(e=>e.classList.toggle('hide',m==='dynamic'))}
+const num=(id,d)=>{const v=parseFloat($(id).value);return isFinite(v)?v:d};
+function config(){const sched=$('sched').value.split(',').map(parseFloat).filter(isFinite);
+  return{mode:mode(),rate:num('rate',2),decl:num('decl',.2),minrate:num('minrate',.5),sched:sched.length?sched:null,maxact:Math.round(num('maxact',0))||null,gap:num('gap',10),
+    stop:num('stop',0),dist:$('dist').value,mean:num('mean',170),cv:num('cv',.75),warm:num('warm',24),seed:Math.round(num('seed',1))}}
+function shiftsFor(D){const s=expandShifts($('shifts').value,Math.floor(D.minArr/1440)*1440-1440,D.maxEd+2880);msg($('shiftMsg'),s.length.toLocaleString()+' physician shifts in the data window.');return s}
+function store(){try{const o={mode:mode()};document.querySelectorAll('[data-k]').forEach(e=>o[e.dataset.k]=e.value);localStorage.setItem('edsim',JSON.stringify(o))}catch(e){}}
+function restore(){try{const o=JSON.parse(localStorage.getItem('edsim')||'null');if(!o)return;document.querySelectorAll('[data-k]').forEach(e=>{if(o[e.dataset.k]!=null)e.value=o[e.dataset.k]});
+  const r=document.querySelector(`input[name=mode][value="${o.mode}"]`);if(r)r.checked=true}catch(e){}}
+
+/* ---------- run + render ---------- */
+const H2=m=>isFinite(m)?(m/60).toFixed(2)+' h':'–',M0=m=>isFinite(m)?Math.round(m)+' min':'–';
+function run(){if(!D)return;store();let sh;try{sh=shiftsFor(D)}catch(e){msg($('shiftMsg'),e.message);$('shiftMsg').style.color='var(--sim)';return}$('shiftMsg').style.color='';
+  const cfg=config();const R=simulate(D,sh,cfg),S=summarize(D,R,cfg.warm);LAST={R,S,cfg,sh,cen:census(D,R)};
+  $('headline').innerHTML=isFinite(S.MAE_LOS_min)?`Simulated length of stay is off by <b>${H2(S.MAE_LOS_min)}</b> per patient on average (${esc(cfg.mode)} mode).`:'No patients were scored. Check the warm-up and data window.';
+  const st=[['LOS MAE',H2(S.MAE_LOS_min)],['Bias, sim − hist',(S.bias_min>0?'+':'')+H2(S.bias_min)],['Mean LOS hist → sim',H2(S.hist_mean_LOS_min)+' → '+H2(S.sim_mean_LOS_min)],['Median LOS hist → sim',H2(S.hist_median_LOS_min)+' → '+H2(S.sim_median_LOS_min)],['Door-to-provider MAE',M0(S.MAE_door_to_provider_min)],['Scored · never seen',S.patients_scored.toLocaleString()+' · '+S.never_seen.toLocaleString()]];
+  $('stats').innerHTML=st.map(([a,b])=>`<div><span>${a}</span><strong>${b}</strong></div>`).join('');
+  drawAll();shiftTable()}
+function axisTicks(lo,hi,n){const span=hi-lo||1,step0=span/n,mag=10**Math.floor(Math.log10(step0)),f=step0/mag,step=(f<1.5?1:f<3.5?2:f<7.5?5:10)*mag,out=[];for(let v=Math.ceil(lo/step)*step;v<=hi+1e-9;v+=step)out.push(+v.toFixed(10));return out}
+function lineChart(svg,series,o){const W=svg.clientWidth,Hh=svg.clientHeight;if(!W||!Hh)return;const sm=W<520,pl=sm?34:44,pr=10,pt=10,pb=sm?24:30,iw=W-pl-pr,ih=Hh-pt-pb;
+  let x0=o.x0,x1=o.x1,y1=0;for(const s of series)for(let i=0;i<s.x.length;i++)if(s.x[i]>=x0&&s.x[i]<=x1&&isFinite(s.y[i]))y1=Math.max(y1,s.y[i]);y1=y1*1.08||1;
+  const X=x=>pl+(x-x0)/(x1-x0||1)*iw,Y=y=>pt+ih-(y/y1)*ih;let g='';
+  for(const t of axisTicks(0,y1,sm?3:5))g+=`<line x1="${pl}" x2="${W-pr}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--line)"/><text x="${pl-6}" y="${Y(t)+4}" text-anchor="end">${t}</text>`;
+  let xt=o.xt.filter(t=>t>=x0&&t<=x1);const maxT=Math.max(2,Math.floor(iw/(sm?70:95)));if(xt.length>maxT){const k=Math.ceil(xt.length/maxT);xt=xt.filter((_,i)=>i%k===0)}
+  for(const t of xt){if(X(t)>W-pr-(sm?40:60))continue;g+=`<line x1="${X(t)}" x2="${X(t)}" y1="${pt}" y2="${pt+ih}" stroke="var(--line)" stroke-dasharray="2 4"/><text x="${X(t)+3}" y="${Hh-8}">${esc(o.xl(t))}</text>`}
+  for(const s of series){let d='';for(let i=0;i<s.x.length;i++){if(s.x[i]<x0||s.x[i]>x1||!isFinite(s.y[i]))continue;d+=(d?'L':'M')+X(s.x[i]).toFixed(1)+' '+Y(s.y[i]).toFixed(1)}g+=`<path d="${d}" fill="none" stroke="${s.c}" stroke-width="${s.w||1.8}" stroke-linejoin="round"/>`}
+  if(o.yl&&!sm)g+=`<text x="${pl}" y="${pt+12}" dx="6">${esc(o.yl)}</text>`;svg.innerHTML=g}
+function drawCensus(){if(!LAST)return;const c=LAST.cen,met=$('cMetric').value,span=+$('cSpan').value,sd=+$('cStart').value;
+  const x0=span?D.minArr+sd*1440:c[0].t,x1=span?x0+span*1440:c[c.length-1].t;$('cStartLbl').textContent=span?fmtDay(Math.floor(x0/1440)*1440):'all';$('cStart').disabled=!span;
+  const xs=c.map(r=>r.t),hk=met==='census'?'hc':'hw',sk=met==='census'?'sc':'sw';
+  $('cNote').textContent=met==='wait'?'Waiting = entered the ED, not yet seen by a clinician.':'';
+  const days=(x1-x0)/1440,stepD=days<=4?.25:days<=10?1:days<=40?7:30,xt=[];for(let t=Math.ceil(x0/(stepD*1440))*stepD*1440;t<=x1;t+=stepD*1440)xt.push(t);
+  lineChart($('figCensus'),[{x:xs,y:c.map(r=>r[hk]),c:'var(--hist)'},{x:xs,y:c.map(r=>r[sk]),c:'var(--sim)'}],{x0,x1,xt,xl:t=>stepD<1?(t%1440===0?fmtDay(t):String(Math.round((t%1440)/60)).padStart(2,'0')+':00'):fmtDay(t),yl:'patients'})}
+function drawErr(){if(!LAST)return;const svg=$('figErr'),W=svg.clientWidth,Hh=svg.clientHeight;if(!W)return;const e=LAST.S.err.map(v=>v/60),lo=-12,hi=24,bins=new Array(hi-lo).fill(0);
+  for(const v of e)bins[Math.max(0,Math.min(bins.length-1,Math.floor(v)-lo))]++;const mx=Math.max(1,...bins),sm=W<520,pl=sm?34:44,pb=sm?24:30,pt=10,iw=W-pl-10,ih=Hh-pt-pb,bw=iw/bins.length;
+  const Y=y=>pt+ih-y/mx*ih;let g='';for(const t of axisTicks(0,mx,sm?3:4))g+=`<line x1="${pl}" x2="${W-10}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--line)"/><text x="${pl-6}" y="${Y(t)+4}" text-anchor="end">${t}</text>`;
+  bins.forEach((b,i)=>{g+=`<rect x="${(pl+i*bw+.5).toFixed(1)}" y="${Y(b).toFixed(1)}" width="${Math.max(1,bw-1).toFixed(1)}" height="${(pt+ih-Y(b)).toFixed(1)}" fill="${i+lo<0?'var(--hist)':'var(--sim)'}" opacity=".85"/>`});
+  for(const t of(sm?[-12,0,12,24]:[-12,-6,0,6,12,18,24]))g+=`<text x="${pl+(t-lo)*bw}" y="${Hh-8}" text-anchor="middle">${t===24?'≥24':(t>0?'+':'')+t}</text>`;
+  g+=`<line x1="${pl-lo*bw}" x2="${pl-lo*bw}" y1="${pt}" y2="${pt+ih}" stroke="var(--ink)" stroke-width="1.5"/>`;svg.innerHTML=g}
+function drawHour(){if(!LAST)return;const P=D.P,R=LAST.R,t0=D.minArr+LAST.cfg.warm*60,sh=new Array(24).fill(0),ss=new Array(24).fill(0),n=new Array(24).fill(0);
+  P.forEach((p,i)=>{if(p.arr<t0||isNaN(R.pick[i]))return;const h=Math.floor((((p.arr%1440)+1440)%1440)/60);sh[h]+=p.dep-p.arr;ss[h]+=R.simDep[i]-p.arr;n[h]++});
+  const x=[...Array(24).keys()];lineChart($('figHour'),[{x,y:x.map(h=>n[h]?sh[h]/n[h]/60:NaN),c:'var(--hist)',w:2.2},{x,y:x.map(h=>n[h]?ss[h]/n[h]/60:NaN),c:'var(--sim)',w:2.2}],{x0:0,x1:23,xt:[0,4,8,12,16,20],xl:h=>String(h).padStart(2,'0')+':00',yl:'hours'})}
+function drawAll(){drawCensus();drawErr();drawHour()}
+function shiftTable(){const agg={};for(const d of LAST.R.docs){if(d.end<D.minArr||d.start>D.maxEd)continue;const a=agg[d.tpl]||(agg[d.tpl]={n:0,seen:0,hrs:0});a.n++;a.seen+=d.seen;a.hrs+=(d.end-d.start)/60}
+  $('shiftTable').innerHTML=`<table class="stack"><thead><tr><th>Shift</th><th class="n">Shifts</th><th class="n">Patients per shift</th><th class="n">Patients per hour</th></tr></thead><tbody>${Object.entries(agg).map(([k,a])=>`<tr><td>${esc(k)}</td><td class="n">${a.n}</td><td class="n">${(a.seen/a.n).toFixed(1)}</td><td class="n">${(a.seen/a.hrs).toFixed(2)}</td></tr>`).join('')}</tbody></table>`}
+const ro=new ResizeObserver(()=>drawAll());['figCensus','figErr','figHour'].forEach(i=>ro.observe($(i)));
+['cMetric','cSpan','cStart'].forEach(i=>$(i).addEventListener('input',drawCensus));
+
+/* ---------- comparison ---------- */
+const KEYS=['rate','decl','minrate','maxact','gap','mean','cv','stop'];
+function parseGrid(s){const g={};for(const part of s.split(';')){if(!part.trim())continue;const [k,v]=part.split('=');const key=(k||'').trim();
+  if(!KEYS.includes(key))throw new Error('Unknown parameter "'+key+'"');const vals=(v||'').split(',').map(parseFloat).filter(isFinite);if(!vals.length)throw new Error('No values for '+key);g[key]=vals}return g}
+const product=g=>Object.entries(g).reduce((acc,[k,vs])=>acc.flatMap(a=>vs.map(v=>({...a,[k]:v}))),[{}]);
+const tick=()=>new Promise(r=>setTimeout(r,0));
+$('bSweep').addEventListener('click',async()=>{if(!D)return;store();let sh,jobs=[];const base=config(),reps=Math.max(1,Math.round(num('reps',1)));
+  try{sh=shiftsFor(D);for(const [m,u,g] of[['constant','uC','gC'],['declining','uD','gD'],['dynamic','uY','gY']])if($(u).checked)for(const c of product(parseGrid($(g).value)))jobs.push({mode:m,p:c})}
+  catch(e){$('bestBars').innerHTML=`<div class="msg err">${esc(e.message)}</div>`;return}
+  if(!jobs.length)return;cancel=false;SWEEP=[];$('bSweep').disabled=true;$('bCancel').classList.remove('hide');$('sweepProg').classList.remove('hide');$('prog').max=jobs.length*reps;let done=0;
+  for(const j of jobs){if(cancel)break;const maes=[];let S;
+    for(let r=0;r<reps;r++){const cfg={...base,mode:j.mode,sched:j.mode==='declining'?base.sched:null,...j.p,seed:base.seed+r};if(j.p.maxact!=null)cfg.maxact=Math.round(j.p.maxact)||null;S=summarize(D,simulate(D,sh,cfg),base.warm);maes.push(S.MAE_LOS_min);done++;
+      $('prog').value=done;$('progLbl').textContent=`${done} of ${jobs.length*reps} runs`;await tick()}
+    const m=maes.reduce((a,b)=>a+b,0)/maes.length,sd=maes.length>1?Math.sqrt(maes.reduce((a,b)=>a+(b-m)**2,0)/(maes.length-1)):NaN;
+    SWEEP.push({mode:j.mode,p:j.p,mae:m,sd,bias:S.bias_min,simMean:S.sim_mean_LOS_min,d2p:S.MAE_door_to_provider_min,unseen:S.never_seen})}
+  $('bSweep').disabled=false;$('bCancel').classList.add('hide');renderSweep()});
+$('bCancel').addEventListener('click',()=>{cancel=true});
+const pstr=p=>Object.entries(p).map(([k,v])=>k+'='+v).join(', ');
+function renderSweep(){if(!SWEEP.length)return;const rows=[...SWEEP].sort((a,b)=>a.mae-b.mae),best={};for(const r of rows)if(!best[r.mode])best[r.mode]=r;
+  const bs=Object.values(best),mx=Math.max(...bs.map(b=>b.mae)),top=rows[0];
+  $('bestBars').innerHTML=bs.map(b=>`<div class="bar ${b===top?'best':''}"><span>${esc(b.mode)}</span><div class="track"><div class="fill" style="width:${(b.mae/mx*100).toFixed(1)}%"></div></div><span class="val">${H2(b.mae)}</span></div><p class="small" style="margin:-4px 0 8px 110px">${esc(pstr(b.p))}</p>`).join('')+`<p class="small">Lowest MAE: <b>${esc(top.mode)}</b>. Blue marks the best mode.</p>`;
+  $('sweepTable').innerHTML=`<h3>All settings, best first</h3><table class="stack"><thead><tr><th>Mode</th><th>Settings</th><th class="n">LOS MAE</th><th class="n">SD across reps</th><th class="n">Bias</th><th class="n">Sim mean LOS</th><th class="n">Never seen</th><th></th></tr></thead><tbody>${rows.slice(0,25).map((r,i)=>`<tr><td>${esc(r.mode)}</td><td>${esc(pstr(r.p))}</td><td class="n">${H2(r.mae)}</td><td class="n">${isFinite(r.sd)?M0(r.sd):'–'}</td><td class="n">${H2(r.bias)}</td><td class="n">${H2(r.simMean)}</td><td class="n">${r.unseen}</td><td><button data-apply="${SWEEP.indexOf(r)}">Use</button></td></tr>`).join('')}</tbody></table>${rows.length>25?`<p class="small">Showing 25 of ${rows.length}. Export for the full list.</p>`:''}`;
+  $('sweepTable').querySelectorAll('[data-apply]').forEach(b=>b.addEventListener('click',()=>{const r=SWEEP[+b.dataset.apply];document.querySelector(`input[name=mode][value="${r.mode}"]`).checked=true;
+    for(const [k,v] of Object.entries(r.p))$({rate:'rate',decl:'decl',minrate:'minrate',maxact:'maxact',gap:'gap',mean:'mean',cv:'cv',stop:'stop'}[k]).value=v;showMode();run();window.scrollTo({top:0,behavior:'smooth'})}))}
+
+/* ---------- exports ---------- */
+const DLP=(window.claude&&window.claude.use)?window.claude.use('downloads').catch(()=>null):Promise.resolve(null);
+const csvCell=v=>{const s=String(v??'');return/[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
+function exportText(x){if(!LAST)return null;const P=D.P,R=LAST.R;
+  if(x==='patients'){const L=['patient_id,arrival,ed_entry,first_clinician,disposition,departure,sim_first_clinician,sim_disposition,sim_departure,hist_los_min,sim_los_min,los_error_min,sim_seen_by'];
+    P.forEach((p,i)=>{const hl=p.dep-p.arr,sl=R.simDep[i]-p.arr;L.push([p.id,fmt(p.arr),fmt(p.ed),fmt(p.fc),fmt(p.dis),fmt(p.dep),fmt(R.pick[i]),fmt(R.dis[i]),fmt(R.simDep[i]),hl.toFixed(1),isFinite(sl)?sl.toFixed(1):'',isFinite(sl)?(sl-hl).toFixed(1):'',R.by[i]>=0?LAST.sh[R.by[i]].name:''].map(csvCell).join(','))});return L.join('\n')}
+  if(x==='summary'){const{err,...S}=LAST.S;return JSON.stringify({config:LAST.cfg,data:D.rep,...S},null,2)}
+  if(x==='census')return'hour,hist_census,sim_census,hist_waiting_to_be_seen,sim_waiting_to_be_seen\n'+LAST.cen.map(r=>[fmt(r.t),r.hc,r.sc,r.hw,r.sw].join(',')).join('\n');
+  if(x==='sweep'){if(!SWEEP.length)return null;return'mode,settings,MAE_LOS_min,sd_min,bias_min,sim_mean_LOS_min,door_to_provider_MAE_min,never_seen\n'+[...SWEEP].sort((a,b)=>a.mae-b.mae).map(r=>[r.mode,pstr(r.p),r.mae.toFixed(2),isFinite(r.sd)?r.sd.toFixed(2):'',r.bias.toFixed(2),r.simMean.toFixed(1),isFinite(r.d2p)?r.d2p.toFixed(1):'',r.unseen].map(csvCell).join(',')).join('\n')}}
+document.querySelectorAll('#exports button').forEach(b=>b.addEventListener('click',async()=>{const x=b.dataset.x,t=exportText(x);if(t==null){$('xMsg').textContent='Nothing to export yet.';return}
+  const name={patients:'patients_sim_vs_hist.csv',summary:'summary.json',census:'hourly_census.csv',sweep:'comparison_results.csv'}[x];
+  if(b.dataset.a==='cp'){try{await navigator.clipboard.writeText(t);$('xMsg').textContent='Copied '+name+' ('+t.length.toLocaleString()+' characters).'}catch(e){$('xMsg').textContent='Copy was blocked by the browser.'}}
+  else{const dl=await DLP;if(dl){try{await dl.save({filename:name,data:t});$('xMsg').textContent='Saved '+name+'.'}catch(e){$('xMsg').textContent='Download was declined or blocked; use Copy instead.'}return}
+    try{const u=URL.createObjectURL(new Blob([t],{type:'text/plain'})),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000)}catch(e){}
+    $('xMsg').textContent='If nothing downloaded, use Copy.'}}));
+
+/* ---------- start ---------- */
+restore();showMode();
+document.querySelectorAll('input[name=mode]').forEach(r=>r.addEventListener('change',()=>{showMode();run()}));
+$('bRun').addEventListener('click',run);
+document.querySelectorAll('[data-k]').forEach(e=>e.addEventListener('change',store));
+try{setData(sampleRecords(),'Synthetic sample');run()}catch(e){msg($('dataMsg'),e.message,true)}
+}
+</script>
+</body>
+</html>
